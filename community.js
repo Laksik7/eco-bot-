@@ -154,8 +154,10 @@ const COMMUNITY_API_BASE = 'https://eco-irk.de1.netrun.io';
         cache: 'no-store',
         signal: controller.signal,
       });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || 'Сервис временно недоступен. Попробуйте позже.');
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || typeof data !== 'object') {
+        throw new Error(data?.error || 'Сервис временно недоступен. Попробуйте позже.');
+      }
       return data;
     } finally {
       clearTimeout(timeout);
@@ -164,27 +166,67 @@ const COMMUNITY_API_BASE = 'https://eco-irk.de1.netrun.io';
 
   async function refreshRemote() {
     const data = await api('/api/community');
+    if (!Array.isArray(data.reviews)) throw new Error('Сервис вернул неожиданный ответ.');
     renderStats(data.visits, data.reviewCount, data.activeLastFiveMinutes);
-    renderReviews(Array.isArray(data.reviews) ? data.reviews : [], 'remote');
+    renderReviews(data.reviews, 'remote');
+  }
+
+  const statsNote = 'Посещения считаются за последние 30 дней, активность — за последние 5 минут.';
+  let refreshInProgress = false;
+  let reviewsLoaded = false;
+
+  async function loadCommunity(retryDelays = [0, 2500, 5000, 10000]) {
+    if (refreshInProgress) return;
+    refreshInProgress = true;
+    if (!reviewsLoaded) {
+      const loading = document.createElement('div');
+      loading.className = 'community-empty';
+      loading.textContent = 'Подключаемся к сервису отзывов…';
+      list.replaceChildren(loading);
+    }
+    try {
+      for (const delay of retryDelays) {
+        if (delay) {
+          note.textContent = 'Сервис отзывов пока не ответил. Пробуем снова…';
+          await new Promise(resolve => setTimeout(resolve, delay));
+        }
+        try {
+          await refreshRemote();
+        } catch (_) {
+          continue;
+        }
+        reviewsLoaded = true;
+        note.textContent = statsNote;
+        // A failed counter update must not prevent visitors from seeing reviews.
+        try {
+          await api('/api/visits', { sessionId: getSessionId() });
+          await refreshRemote();
+        } catch (_) { /* The next periodic refresh will update the counter. */ }
+        return;
+      }
+      note.textContent = 'Сервис отзывов пока недоступен.';
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.textContent = 'Повторить загрузку отзывов';
+      retry.addEventListener('click', () => loadCommunity());
+      note.append(' ', retry);
+      if (!reviewsLoaded) {
+        const empty = document.createElement('div');
+        empty.className = 'community-empty';
+        empty.textContent = 'Не удалось загрузить отзывы.';
+        list.replaceChildren(empty);
+      }
+    } finally {
+      refreshInProgress = false;
+    }
   }
 
   if (remoteMode) {
-    note.textContent = 'Посещения считаются за последние 30 дней, активность — за последние 5 минут.';
-    const sessionId = getSessionId();
-    api('/api/visits', { sessionId })
-      .then(refreshRemote)
-      .catch(() => {
-        note.textContent = 'Общий сервис временно недоступен. Попробуйте обновить страницу позже.';
-        list.replaceChildren();
-        const empty = document.createElement('div');
-        empty.className = 'community-empty';
-        empty.textContent = 'Отзывы сейчас недоступны.';
-        list.append(empty);
-      });
+    note.textContent = statsNote;
+    void loadCommunity();
     setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      api('/api/visits', { sessionId: getSessionId() })
-        .then(refreshRemote).catch(() => {});
+      void loadCommunity([0]);
     }, 90000);
   } else {
     activeStat.hidden = true;
@@ -225,8 +267,8 @@ const COMMUNITY_API_BASE = 'https://eco-irk.de1.netrun.io';
           sessionId: getSessionId(), name, text, rating,
           website: document.getElementById('communityWebsite').value,
         });
-        await refreshRemote();
         setFeedback('Отзыв опубликован. Спасибо!');
+        void refreshRemote().catch(() => {});
       } else {
         const data = readLocal();
         data.reviews.unshift({ name, text, rating, createdAt: Date.now() });
