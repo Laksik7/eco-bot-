@@ -1,16 +1,16 @@
 /*
  * ЭкоИркутск: отзывы и статистика.
- * Общая статистика и отзывы подключаются через небольшой API на Netrun.
- * Общие отзывы и статистика работают через API на Netrun.
+ * Общая статистика и отзывы подключаются через небольшой API на Netlify.
+ * Общие отзывы и статистика работают через API на Netlify.
  */
-const COMMUNITY_API_BASE = 'https://eco-irk.de1.netrun.io';
+const COMMUNITY_API_BASE = 'https://glowing-torte-5fe878.netlify.app';
 
 (() => {
   'use strict';
 
   const apiBase = COMMUNITY_API_BASE.trim().replace(/\/+$/, '');
   const remoteMode = /^https:\/\/functions\.yandexcloud\.net\/[a-z0-9_-]+$/i.test(apiBase) ||
-    /^https:\/\/(?:[a-z0-9-]+\.)+netrun\.io$/i.test(apiBase);
+    /^https:\/\/(?:[a-z0-9-]+\.)+netrun\.io$/i.test(apiBase) || apiBase === 'https://glowing-torte-5fe878.netlify.app';
   const storeKey = 'eco-irkutsk-community-v1';
   const sessionKey = 'eco-irkutsk-visit-session-v1';
   const form = document.getElementById('communityForm');
@@ -286,3 +286,4 @@ const COMMUNITY_API_BASE = 'https://eco-irk.de1.netrun.io';
     }
   });
 })();
+
